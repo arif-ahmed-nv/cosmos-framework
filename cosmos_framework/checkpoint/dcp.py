@@ -52,6 +52,7 @@ import pickletools
 import queue
 import re
 import socket
+import sys
 import time
 import uuid
 from abc import ABC, abstractmethod
@@ -572,6 +573,11 @@ def _check_staging_shared_memory(state_dict: dict[str, Any]) -> None:
     All training ranks participate before allocating. Aggregate ranks sharing
     a host and mount, then raise on every rank if any mount is too small.
     """
+    if not hasattr(os, "statvfs"):
+        # POSIX-only check: Windows has neither statvfs nor a /dev/shm mount, and pinned
+        # staging there is ordinary pageable host memory with nothing to budget against.
+        log.warning("Skipping the /dev/shm staging check: os.statvfs is unavailable on this platform.")
+        return
     if dist.is_initialized():
         # Distillation releases its previous staging tree before each save.
         # Wait for every rank to release it before sampling shared free space;
@@ -1919,6 +1925,14 @@ class DistributedCheckpointer(AbstractCheckpointer):
         self.mapped_snapshot: MappedSnapshot | None = None
         if config_checkpoint.dcp_staging_dir is not None and not config_checkpoint.dcp_async_mode_enabled:
             raise ValueError("dcp_staging_dir requires dcp_async_mode_enabled=True.")
+        if config_checkpoint.dcp_async_mode_enabled and not disable_async and sys.platform == "win32":
+            # The async path stages the whole state dict through pinned host memory. On a
+            # unified-memory Windows device (RTX Spark) that copy competes with the resident
+            # model and the save dies with CUDA out of memory, so save synchronously there.
+            log.warning(
+                "checkpoint.dcp_async_mode_enabled=true is not supported on Windows; saving synchronously instead."
+            )
+            disable_async = True
         if config_checkpoint.dcp_async_mode_enabled and not disable_async:
             self.async_mode = (
                 AsyncMode.ASYNC_WITH_SSD
@@ -2838,7 +2852,12 @@ class DistributedCheckpointer(AbstractCheckpointer):
         cpu_writer = (
             dist.is_initialized() and dist.get_backend() == dist.Backend.GLOO
         ) or not torch.cuda.is_initialized()
-        writer_kwargs: dict[str, Any] = {"per_thread_copy_ahead": 0} if cpu_writer else {}
+        # On Windows the copy-ahead loader also stages every tensor through pinned host memory, and
+        # the pinned-memory cache never shrinks. On a unified-memory device that cache competes with
+        # the resident model and the save dies with CUDA out of memory part way through, so the
+        # serial, pageable loader is selected there as well.
+        serial_writer = cpu_writer or sys.platform == "win32"
+        writer_kwargs: dict[str, Any] = {"per_thread_copy_ahead": 0} if serial_writer else {}
         if self.save_to_object_store:
             return S3StorageWriter(
                 credential_path=self.config_checkpoint.save_to_object_store.credentials,

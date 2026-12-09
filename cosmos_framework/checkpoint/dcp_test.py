@@ -903,3 +903,27 @@ def test_cpu_checkpoint_with_visible_gpu_never_opens_cuda_stream(
     torch.testing.assert_close(restored["weight"], expected, rtol=0, atol=0)
     assert (checkpoint / dcp_module.COMPLETION_MARKER).is_file()
     assert not (checkpoint / dcp_module.SAVING_MARKER).exists()
+
+
+@pytest.mark.L0
+@pytest.mark.CPU
+def test_staging_check_is_skipped_where_statvfs_does_not_exist(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows has no os.statvfs and no /dev/shm; the check must return instead of raising."""
+    monkeypatch.delattr(dcp_module.os, "statvfs", raising=False)
+    dcp_module._check_staging_shared_memory({"model": (torch.empty(4), "model")})
+
+
+@pytest.mark.L0
+@pytest.mark.CPU
+def test_storage_writer_stages_serially_on_windows(tmp_path: Path) -> None:
+    handler = object.__new__(dcp_module.DistributedCheckpointer)
+    handler.save_to_object_store = None
+    # Hold the other reasons for the serial writer off, so that only the platform decides.
+    with (
+        mock.patch.object(dcp_module.dist, "is_initialized", return_value=False),
+        mock.patch.object(dcp_module.torch.cuda, "is_initialized", return_value=True),
+    ):
+        with mock.patch.object(dcp_module.sys, "platform", "win32"):
+            assert handler.get_storage_writer(str(tmp_path)).per_thread_copy_ahead == 0
+        with mock.patch.object(dcp_module.sys, "platform", "linux"):
+            assert handler.get_storage_writer(str(tmp_path)).per_thread_copy_ahead > 0
