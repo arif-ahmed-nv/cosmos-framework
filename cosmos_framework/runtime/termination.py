@@ -41,7 +41,8 @@ from collections.abc import Iterable, Sequence
 SENTINEL_NAME = "SIGUSR1_RECEIVED"
 
 #: Signals trapped by default: the user signal Slurm delivers on a timeout/preemption with ``--signal=``.
-DEFAULT_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGUSR1,)
+#: Windows has no SIGUSR1, so nothing is trapped by default there; the sentinel file still stops the run.
+DEFAULT_SIGNALS: tuple[signal.Signals, ...] = (signal.SIGUSR1,) if hasattr(signal, "SIGUSR1") else ()
 
 
 def _as_signals(signals: Iterable[signal.Signals | int | str]) -> tuple[signal.Signals, ...]:
