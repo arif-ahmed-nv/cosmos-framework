@@ -48,3 +48,13 @@ def test_torch_host_threads_restores_the_previous_setting() -> None:
     with host_threads.torch_host_threads(3):
         assert torch.get_num_threads() == 3
     assert torch.get_num_threads() == previous
+
+
+@pytest.mark.L0
+@pytest.mark.CPU
+def test_every_cpu_is_allowed_where_there_is_no_affinity_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows has no os.sched_getaffinity: the budget falls back to the CPU count."""
+    monkeypatch.delattr(host_threads.os, "sched_getaffinity", raising=False)
+    monkeypatch.setattr(host_threads.os, "cpu_count", lambda: 20)
+    monkeypatch.setattr(host_threads, "_ranks_per_node", lambda: 1)
+    assert host_threads.host_threads_per_local_rank() == 20

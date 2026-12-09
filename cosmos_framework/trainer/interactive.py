@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: OpenMDW-1.1
 
 import inspect
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -65,7 +66,12 @@ class DistillationTrainer(Trainer):
         data: dict[str, torch.Tensor],
         iteration: int = 0,
     ) -> tuple[dict[str, torch.Tensor], torch.Tensor]:
-        model = self.model_ddp.module if self.config.trainer.distributed_parallelism == "ddp" else self.model_ddp
+        unwrap_ddp = self.config.trainer.distributed_parallelism == "ddp"
+        if sys.platform == "win32":
+            # parallel_model_wrapper hands back the bare module at world_size==1 on
+            # Windows, so `.module` exists only when the DDP wrapper was applied.
+            unwrap_ddp = unwrap_ddp and hasattr(self.model_ddp, "module")
+        model = self.model_ddp.module if unwrap_ddp else self.model_ddp
         closure_fn = getattr(self.executor, "training_step_closures", None)
         if not inspect.ismethod(closure_fn):
             return super().training_step(data, iteration=iteration)
