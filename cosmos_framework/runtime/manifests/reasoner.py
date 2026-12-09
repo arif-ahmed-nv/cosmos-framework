@@ -50,6 +50,7 @@ from cosmos_framework.model.reasoner.qwen35_caption.model import (
     named_parameters_with_qwen35_decay,
 )
 from cosmos_framework.parallelism.mesh import ParallelDims
+from cosmos_framework.runtime import win_compat
 from cosmos_framework.runtime.logging import log
 from cosmos_framework.runtime.manifests.reasoner_fused_ce import configure_fused_weighted_ce
 from cosmos_framework.runtime.transforms.freeze import (
@@ -207,6 +208,9 @@ def build_hf_model(
     fused_weighted_ce_backend: str = "chunked",
     fused_weighted_ce_chunk_size: int = 4096,
 ) -> HFModel:
+    # No FlashAttention build exists for Windows and cuDNN has no varlen integration, so the
+    # cosmos adapter's vision-tower path has no backend there; win_compat maps it to sdpa.
+    attn_implementation = win_compat.attention_implementation(attn_implementation)
     self = HFModel(model_name_or_path, configured_model_name_or_path, sound_und, sound_und_config)
     if not isinstance(sound_und, bool):
         raise TypeError(f"sound_und must be a bool, got {type(sound_und).__name__}")

@@ -24,6 +24,7 @@ from cosmos_framework.data.sequence_packing.reasoner.true_packing import (
     assert_packing_temporal_inputs_supported,
 )
 from cosmos_framework.model.attention.attention_chunks import plan_varlen_attention_chunks
+from cosmos_framework.runtime import win_compat
 from cosmos_framework.trainer.pipelines.base import PipelineBase
 from cosmos_framework.trainer.pipelines.reasoner.config import (
     ReasonerExecutorConfig,
@@ -131,7 +132,7 @@ class ReasonerPipeline(PipelineBase):
             and not self.config.policy.enable_fused_weighted_ce
         ):
             raise ValueError("Qwen3-VL MoE packing requires fused weighted CE")
-        if self.config.policy.attn_implementation != "cosmos":
+        if win_compat.attention_implementation(self.config.policy.attn_implementation) != "cosmos":
             raise NotImplementedError(
                 "True packing requires policy.attn_implementation='cosmos'; other backends may "
                 "ignore varlen metadata and permit cross-sample attention"
