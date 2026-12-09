@@ -28,6 +28,11 @@ from torch.distributed.checkpoint.planner import ReadItem
 from cosmos_framework.runtime.logging import log
 from cosmos_framework.runtime.safe_unpickle import ForbiddenPickleGlobalError, _AllowListUnpickler
 
+# The checkpoint id path below is the concrete class of the platform that wrote the checkpoint:
+# ``PosixPath``, or ``WindowsPath`` for a checkpoint saved on Windows (``pathlib._local`` on
+# Python >= 3.13). Allowing both names does not make a checkpoint portable: pathlib refuses to
+# build the other platform's path class, so a checkpoint resumes only on the kind of platform
+# that saved it (Windows or POSIX).
 DCP_METADATA_PICKLE_GLOBALS = frozenset(
     {
         ("torch.distributed.checkpoint.metadata", "Metadata"),
@@ -43,6 +48,8 @@ DCP_METADATA_PICKLE_GLOBALS = frozenset(
         ("torch.serialization", "_get_layout"),
         ("pathlib", "PosixPath"),
         ("pathlib._local", "PosixPath"),
+        ("pathlib", "WindowsPath"),
+        ("pathlib._local", "WindowsPath"),
         # protocol-0/1 metadata (the framework's compatibility tests, older writers) reconstructs dataclasses through
         # copyreg._reconstructor(cls, object, None): it only instantiates classes that are themselves on this list.
         ("copyreg", "_reconstructor"),

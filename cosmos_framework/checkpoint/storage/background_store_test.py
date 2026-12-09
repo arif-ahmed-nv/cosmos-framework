@@ -15,6 +15,7 @@ from unittest import mock
 
 import pytest
 
+from cosmos_framework.checkpoint.storage import background_store
 from cosmos_framework.checkpoint.storage.background_store import (
     build_background_store,
     reserve_background_store_socket,
@@ -114,3 +115,12 @@ def test_build_background_store_rejects_socket_on_non_zero_rank() -> None:
                 build_background_store(sock, port, datetime.timedelta(seconds=5))
     finally:
         sock.close()
+
+
+@pytest.mark.L0
+@pytest.mark.CPU
+def test_tcpstore_disables_libuv_only_on_windows() -> None:
+    with mock.patch.object(background_store.sys, "platform", "win32"):
+        assert background_store._tcpstore_platform_kwargs() == {"use_libuv": False}
+    with mock.patch.object(background_store.sys, "platform", "linux"):
+        assert background_store._tcpstore_platform_kwargs() == {}
