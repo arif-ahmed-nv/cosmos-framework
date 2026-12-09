@@ -9,12 +9,50 @@ On CUDA, rotary_cape runs as a Triton kernel with the same math (see
 :func:`_rotary_cape_transform`).
 """
 
+import sys
 from collections.abc import Callable
 from typing import Any
 
 import torch
-import triton
-import triton.language as tl
+
+try:
+    import triton
+    import triton.language as tl
+except ImportError:  # pragma: no cover - platform dependent
+    if sys.platform != "win32":
+        raise  # a missing triton is an installation error everywhere else
+
+    # The upstream ``triton`` package ships Linux wheels only; on Windows, Triton comes from
+    # the separately installed ``triton-windows`` package, which not every environment has.
+    # The fused kernel below is the only consumer here, but this module is imported
+    # *transitively* by the reasoner config graph (configs/base/defaults/reasoner.py ->
+    # model/mot -> here) even for models that never run it. Stub the symbols so the import
+    # succeeds; any attempt to launch the kernel then fails loudly instead of silently degrading.
+    class _KernelUnavailable:
+        """What ``@triton.jit`` returns here: launching it, as ``kernel[grid](...)``, raises."""
+
+        def _unavailable(self, *_args, **_kwargs):
+            raise RuntimeError(
+                "Triton is unavailable on this platform, so the fused rotary CAPE kernel cannot run. "
+                "Install a Triton build for this platform."
+            )
+
+        __getitem__ = __call__ = _unavailable
+
+    class _TritonUnavailable:
+        """Placeholder for triton / triton.language when triton is absent."""
+
+        def __getattr__(self, _name: str) -> "_TritonUnavailable":
+            return _TritonUnavailable()
+
+        def __call__(self, *args, **kwargs):
+            # Support bare-decorator use: @triton.jit
+            if len(args) == 1 and callable(args[0]) and not kwargs:
+                return _KernelUnavailable()
+            return _TritonUnavailable()
+
+    triton = _TritonUnavailable()  # type: ignore[assignment]
+    tl = _TritonUnavailable()  # type: ignore[assignment]
 
 
 def _se3_inverse(pose_se3: torch.Tensor) -> torch.Tensor:

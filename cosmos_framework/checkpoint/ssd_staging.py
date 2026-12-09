@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import atexit
 import copy
-import fcntl
 import gc
 import io
 import mmap
@@ -36,6 +35,10 @@ from torch.distributed.checkpoint.storage import WriteResult
 from torch.distributed.tensor import DTensor
 from torch.distributed.tensor._dtensor_spec import DTensorSpec
 from torch.futures import Future
+
+# fcntl is POSIX-only; win_compat.flock is a passthrough off Windows and an
+# msvcrt-based equivalent there.
+from cosmos_framework.runtime import win_compat
 
 
 @dataclass(frozen=True)
@@ -121,7 +124,7 @@ class SSDStager:
         self._buffer: torch.Tensor | None = None
         self._lock: BinaryIO | None = (root / f"rank_{local_rank}.lock").open("a+b")
         try:
-            fcntl.flock(self._lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            win_compat.flock(self._lock.fileno(), win_compat.LOCK_EX | win_compat.LOCK_NB)
         except OSError:
             self._lock.close()
             self._lock = None
