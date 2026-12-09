@@ -108,3 +108,16 @@ def test_sentinel_names_the_reason_over_a_direct_signal(tmp_path, restore_signal
 
 def test_any_rank_is_the_local_verdict_outside_a_process_group() -> None:
     assert any_rank(True) is True and any_rank(False) is False
+
+
+def test_default_signals_are_empty_where_sigusr1_does_not_exist(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows has no SIGUSR1: the module must import there and trap nothing by default."""
+    import importlib.util
+    from pathlib import Path
+
+    monkeypatch.delattr(signal, "SIGUSR1", raising=False)
+    source = Path(__file__).with_name("termination.py")
+    spec = importlib.util.spec_from_file_location("_termination_without_sigusr1", source)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.DEFAULT_SIGNALS == ()
