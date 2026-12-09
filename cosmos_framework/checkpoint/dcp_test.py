@@ -809,3 +809,22 @@ def test_checkpoint_overlap_restores_data_position_before_loading_weights(
     assert events == (
         ["cursor", "trainer", "prefetch:128", "model", "optim", "scheduler"] if resume else ["prefetch:0"]
     )
+
+
+@pytest.mark.L0
+@pytest.mark.CPU
+def test_staging_check_is_skipped_where_statvfs_does_not_exist(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Windows has no os.statvfs and no /dev/shm; the check must return instead of raising."""
+    monkeypatch.delattr(dcp_module.os, "statvfs", raising=False)
+    dcp_module._check_staging_shared_memory({"model": (torch.empty(4), "model")})
+
+
+@pytest.mark.L0
+@pytest.mark.CPU
+def test_storage_writer_stages_serially_on_windows(tmp_path: Path) -> None:
+    handler = object.__new__(dcp_module.DistributedCheckpointer)
+    handler.save_to_object_store = None
+    with mock.patch.object(dcp_module.sys, "platform", "win32"):
+        assert handler.get_storage_writer(str(tmp_path)).per_thread_copy_ahead == 0
+    with mock.patch.object(dcp_module.sys, "platform", "linux"):
+        assert handler.get_storage_writer(str(tmp_path)).per_thread_copy_ahead > 0
