@@ -573,8 +573,13 @@ class Trainer:
         # The training loader, once ``train`` has it.
         self.dataloader_train: Any = None
         # Send a TimeoutError if a training step takes over timeout_period seconds.
+        # SIGALRM is POSIX-only; Windows has no alarm(2) equivalent, so the
+        # hang watchdog is disabled there rather than aborting init.
         if not embedded:
-            signal.signal(signal.SIGALRM, functools.partial(timeout_handler, config.trainer.timeout_period))  # type: ignore
+            if hasattr(signal, "SIGALRM"):
+                signal.signal(signal.SIGALRM, functools.partial(timeout_handler, config.trainer.timeout_period))  # type: ignore
+            else:
+                log.warning("signal.SIGALRM is unavailable on this platform; the step-timeout watchdog is disabled.")
 
     def _fetch_data_batch(self, dataloader_iter: Any) -> tuple[Any, bool]:
         """
@@ -1244,7 +1249,8 @@ class Trainer:
                     if validation_due(self.config.trainer, iteration, self.steps_per_epoch):
                         self.validate(dataloader_val, iteration=iteration)
                     # This iteration is successful; reset the timeout signal.
-                    signal.alarm(self.config.trainer.timeout_period)
+                    if hasattr(signal, "alarm"):  # absent on Windows, where the watchdog is off
+                        signal.alarm(self.config.trainer.timeout_period)
                     self.straggler_detector.generate_report(iteration)
                     if torch_profiler:
                         torch_profiler.step()
