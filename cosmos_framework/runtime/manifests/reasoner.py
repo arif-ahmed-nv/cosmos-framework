@@ -42,7 +42,6 @@ from cosmos_framework.model.reasoner.audio.adapters import (
     _make_detached_weight_forward,
     _make_reasoner_audio_forward,
 )
-
 from cosmos_framework.model.reasoner.hf_model import HFModel
 from cosmos_framework.model.reasoner.offline_kd import configure_offline_kd
 from cosmos_framework.model.reasoner.parallelize import parallelize
@@ -52,6 +51,7 @@ from cosmos_framework.model.reasoner.qwen35_caption.model import (
     named_parameters_with_qwen35_decay,
 )
 from cosmos_framework.parallelism.mesh import ParallelDims
+from cosmos_framework.runtime import win_compat
 from cosmos_framework.runtime.logging import log
 from cosmos_framework.runtime.manifests.reasoner_fused_ce import configure_fused_weighted_ce
 from cosmos_framework.runtime.transforms.freeze import (
@@ -229,6 +229,9 @@ def build_hf_model(
     normalize_loss_per_local_microbatch: bool = False,
     offline_kd: OfflineKDConfig | None = None,
 ) -> HFModel:
+    # No FlashAttention build exists for Windows and cuDNN has no varlen integration, so the
+    # cosmos adapter's vision-tower path has no backend there; win_compat maps it to sdpa.
+    attn_implementation = win_compat.attention_implementation(attn_implementation)
     self = HFModel(model_name_or_path, configured_model_name_or_path, sound_und, sound_und_config)
     if not isinstance(sound_und, bool):
         raise TypeError(f"sound_und must be a bool, got {type(sound_und).__name__}")
