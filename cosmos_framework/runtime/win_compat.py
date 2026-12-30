@@ -169,15 +169,19 @@ def _shim_gloo_collectives(namespaces, needs_staging) -> list[str]:
             # copy=True keeps the staged tensor distinct from the caller's on every device.
             host = tensor.detach().to("cpu", copy=True)
             call["tensor"] = host
+            # The backend writes results in place without autograd, also into a trainable leaf such as
+            # a parameter. The copies back do the same, under no_grad, or autograd refuses the leaf.
             if tensor_list is None:
                 fn(*bound.args, **bound.kwargs)
-                tensor.copy_(host.to(tensor.device))
+                with torch.no_grad():
+                    tensor.copy_(host.to(tensor.device))
             else:
                 host_list = [t.detach().to("cpu", copy=True) for t in tensor_list]
                 call["tensor_list"] = host_list
                 fn(*bound.args, **bound.kwargs)
-                for dst, src in zip(tensor_list, host_list):
-                    dst.copy_(src.to(dst.device))
+                with torch.no_grad():
+                    for dst, src in zip(tensor_list, host_list):
+                        dst.copy_(src.to(dst.device))
             return None
 
         return inner

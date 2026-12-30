@@ -82,6 +82,23 @@ def test_gloo_shims_stage_through_a_copy_and_write_the_result_back() -> None:
     assert [out.tolist() for out in outputs] == [[2.0, 4.0], [2.0, 4.0]]
 
 
+def test_gloo_shims_write_the_result_back_into_trainable_parameters() -> None:
+    # The native collectives accept a leaf that requires grad, so the staged ones must as well.
+    namespace, received = _fake_collectives()
+    win_compat._shim_gloo_collectives((namespace,), needs_staging=lambda tensor: True)
+
+    parameter = torch.nn.Parameter(torch.tensor([1.0, 2.0]))
+    assert namespace.all_reduce(parameter) is None
+    assert received[-1] is not parameter and not received[-1].requires_grad
+    assert parameter.tolist() == [2.0, 4.0]
+    assert parameter.requires_grad and parameter.is_leaf and parameter.grad_fn is None
+
+    outputs = [torch.nn.Parameter(torch.zeros(2)), torch.nn.Parameter(torch.zeros(2))]
+    namespace.all_gather(outputs, tensor=parameter)
+    assert [out.tolist() for out in outputs] == [[2.0, 4.0], [2.0, 4.0]]
+    assert all(out.requires_grad and out.is_leaf for out in outputs)
+
+
 def test_gloo_shims_see_async_op_however_it_is_passed() -> None:
     namespace, received = _fake_collectives()
     win_compat._shim_gloo_collectives((namespace,), needs_staging=lambda tensor: True)
