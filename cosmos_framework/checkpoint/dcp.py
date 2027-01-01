@@ -430,11 +430,14 @@ class AbstractCheckpointer(ABC):
                 # The replacement above is already atomic: readers see the old or new pointer.
                 # Sync the parent directory to persist the rename across a machine crash;
                 # opening and syncing this directory does not modify the pointer itself.
-                directory_fd = os.open(self.save_dirname, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    os.fsync(directory_fd)
-                finally:
-                    os.close(directory_fd)
+                # Windows has no os.O_DIRECTORY and os.open cannot open a directory there, so the
+                # directory sync is a POSIX step; the file sync and the atomic replace still run.
+                if hasattr(os, "O_DIRECTORY"):
+                    directory_fd = os.open(self.save_dirname, os.O_RDONLY | os.O_DIRECTORY)
+                    try:
+                        os.fsync(directory_fd)
+                    finally:
+                        os.close(directory_fd)
             finally:
                 if os.path.exists(temporary_path):
                     os.unlink(temporary_path)

@@ -2383,3 +2383,26 @@ def test_storage_writer_stages_serially_on_windows(tmp_path: Path) -> None:
             assert handler.get_storage_writer(str(tmp_path)).per_thread_copy_ahead == 0
         with mock.patch.object(dcp_module.sys, "platform", "linux"):
             assert handler.get_storage_writer(str(tmp_path)).per_thread_copy_ahead > 0
+
+
+@pytest.mark.L0
+@pytest.mark.CPU
+def test_latest_checkpoint_pointer_is_written_where_directories_cannot_be_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows has no os.O_DIRECTORY and cannot os.open a directory; the pointer must still be replaced."""
+    checkpointer = _resume_checkpointer(str(tmp_path / "checkpoints"))
+    pointer = Path(checkpointer.save_dirname) / "latest_checkpoint.txt"
+    real_open = dcp_module.os.open
+
+    def refuse_directories(path: str, flags: int, *args: Any, **kwargs: Any) -> int:
+        if Path(path).is_dir():
+            raise PermissionError(13, "Permission denied", path)
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.delattr(dcp_module.os, "O_DIRECTORY", raising=False)
+    monkeypatch.setattr(dcp_module.os, "open", refuse_directories)
+    checkpointer._write_latest_checkpoint_file("iter_000000010")
+    checkpointer._write_latest_checkpoint_file("iter_000000020")
+    assert checkpointer.latest_checkpoint_name() == "iter_000000020"
+    assert list(pointer.parent.iterdir()) == [pointer]
